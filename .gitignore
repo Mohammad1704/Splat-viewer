@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+upstream/
+SplatViewer.exe
+*.splat
+*.ply

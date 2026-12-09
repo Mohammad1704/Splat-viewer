@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Splat Viewer</title>
+<style>
+    :root { --panel: rgba(22, 24, 28, 0.92); --line: #2d3138; --text: #e6e8eb; --dim: #9aa1ab; --accent: #4fa3ff; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--text);
+        font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    #canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+    #panel { position: fixed; top: 10px; left: 10px; bottom: 10px; width: 360px; display: flex; flex-direction: column;
+        background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; z-index: 10; }
+    body.collapsed #panel { display: none; }
+    #panelToggle { position: fixed; top: 10px; left: 380px; z-index: 11; }
+    body.collapsed #panelToggle { left: 10px; }
+    header { padding: 12px 14px 8px; border-bottom: 1px solid var(--line); }
+    header h1 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .scroll { flex: 1; overflow: auto; padding: 8px 10px; }
+    section { margin-bottom: 12px; }
+    section h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 6px 4px; font-weight: 600; }
+
+    button, select { background: #2a2f37; color: var(--text); border: 1px solid #3a404a; border-radius: 6px;
+        padding: 4px 9px; font: inherit; cursor: pointer; }
+    button:hover:not(:disabled), select:hover { border-color: var(--accent); }
+    button:disabled { opacity: .4; cursor: default; }
+    button.primary { background: #1f5fae; border-color: #2c74cc; }
+
+    #empty { color: var(--dim); padding: 14px; border: 1px dashed #3a404a; border-radius: 8px; text-align: center; }
+    .layer { position: relative; display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 7px;
+        background: #1c1f25; margin-bottom: 5px; overflow: hidden; }
+    .layer.hidden .lname { opacity: .45; }
+    .layer.err { background: #3a1d1f; }
+    .layer button { padding: 2px 6px; font-size: 12px; }
+    .lname { flex: 1; min-width: 0; }
+    .fname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .finfo { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .swatch { width: 20px; height: 20px; padding: 0; border: none; background: none; cursor: pointer; }
+    .tint { font-size: 11px; color: var(--dim); display: flex; align-items: center; gap: 2px; cursor: pointer; }
+    .bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
+    #total { color: var(--dim); margin: 4px; }
+
+    .field { display: grid; grid-template-columns: 100px minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 6px 4px; }
+    .field label { color: var(--dim); cursor: help; }
+    .field input[type=range], .field select { width: 100%; min-width: 0; }
+    .scroll { overflow-x: hidden; }
+    details summary { cursor: pointer; color: var(--dim); margin: 6px 4px; }
+    .help { color: var(--dim); font-size: 12px; margin: 4px; }
+    .help b { color: var(--text); font-weight: 500; }
+    .help td { padding: 1px 8px 1px 0; vertical-align: top; }
+
+    #status { position: fixed; right: 12px; bottom: 10px; color: var(--dim); font-size: 12px; z-index: 5; text-shadow: 0 0 3px #000; }
+    #busy { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 6px 14px;
+        border-radius: 20px; border: 1px solid var(--line); z-index: 20; }
+    #toasts { position: fixed; right: 12px; top: 12px; z-index: 30; display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+    .toast { background: #3a1d1f; border: 1px solid #6b2d31; padding: 8px 12px; border-radius: 8px; }
+    #drop { display: none; position: fixed; inset: 0; z-index: 50; background: rgba(79, 163, 255, .15);
+        border: 3px dashed var(--accent); align-items: center; justify-content: center; font-size: 22px; pointer-events: none; }
+    body.dragging #drop { display: flex; }
+    #message { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #f66; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="message"></div>
+
+<div id="panel">
+    <header>
+        <h1>Splat Viewer</h1>
+        <div class="row">
+            <button id="open" class="primary" title="Pick one or more .ply or .splat files. You can also drag files onto the window.">Open files…</button>
+            <button id="fit" title="Move the camera so all visible splats are in view (key F or double-click).">Fit view</button>
+            <button id="showAll" title="Make every layer visible again.">Show all</button>
+        </div>
+        <input id="fileInput" type="file" accept=".ply,.splat" multiple hidden />
+    </header>
+
+    <div class="scroll">
+        <section>
+            <h2>Layers</h2>
+            <div id="empty">Drop .ply or .splat files here,<br />or click <b>Open files…</b><br /><br />Open several to view them together.</div>
+            <div id="layers"></div>
+            <div id="total"></div>
+        </section>
+
+        <section>
+            <h2>View</h2>
+            <div class="field">
+                <label for="upAxis" title="Which world axis points up. The camera orbits around this axis. It is guessed from the first file; change it if the scene looks tilted or sideways.">Up axis</label>
+                <select id="upAxis" title="Which world axis points up.">
+                    <option value="+z">+Z (scanners, XGRIDS)</option>
+                    <option value="-z">−Z</option>
+                    <option value="+y">+Y (three.js, Unity)</option>
+                    <option value="-y">−Y (COLMAP / 3DGS training)</option>
+                    <option value="+x">+X</option>
+                    <option value="-x">−X</option>
+                </select>
+                <button id="flip" title="The scene is upside down? Flip the up axis.">Flip</button>
+            </div>
+            <div class="field">
+                <label for="fov" title="Camera field of view. Wider shows more of the room but distorts edges.">Field of view</label>
+                <input id="fov" type="range" min="30" max="110" step="1" value="60" />
+                <span id="fovVal">60°</span>
+            </div>
+        </section>
+
+        <section>
+            <details>
+                <summary title="Settings you rarely need.">Advanced</summary>
+                <div class="field">
+                    <label for="splatScale" title="Shrink or grow every splat on screen. Below 1 shows the structure of the splats; 1 is the true look.">Splat size</label>
+                    <input id="splatScale" type="range" min="0.05" max="2" step="0.05" value="1" />
+                    <span id="splatScaleVal">1.00×</span>
+                </div>
+                <div class="field">
+                    <label for="renderScale" title="Render resolution. Lower is faster on big scenes; higher is sharper.">Resolution</label>
+                    <select id="renderScale">
+                        <option value="0.5">50% (fast)</option>
+                        <option value="0.75">75%</option>
+                        <option value="1" selected>100%</option>
+                    </select>
+                    <span></span>
+                </div>
+                <div class="field">
+                    <label for="tintStrength" title="How strongly a layer's colour replaces its real colours when Tint is on.">Tint strength</label>
+                    <select id="tintStrength">
+                        <option value="0.3">Light</option>
+                        <option value="0.5" selected>Medium</option>
+                        <option value="0.85">Strong</option>
+                    </select>
+                    <span></span>
+                </div>
+                <div class="field">
+                    <label for="bg" title="Background colour behind the splats.">Background</label>
+                    <input id="bg" type="color" value="#000000" />
+                    <span></span>
+                </div>
+                <div class="field">
+                    <label for="autoFit" title="Move the camera to frame the scene each time a file finishes loading.">Auto-fit on load</label>
+                    <input id="autoFit" type="checkbox" checked />
+                    <span></span>
+                </div>
+                <div class="row" style="margin: 8px 4px">
+                    <button id="save" title="Download the visible layers as one .splat file (no tint). .splat is a compact format with no view-dependent colour.">Save visible as .splat</button>
+                </div>
+            </details>
+        </section>
+
+        <section>
+            <details open>
+                <summary>Controls</summary>
+                <table class="help">
+                    <tr><td><b>Left drag</b></td><td>Orbit</td></tr>
+                    <tr><td><b>Right drag</b> / Shift+drag</td><td>Pan</td></tr>
+                    <tr><td><b>Wheel</b></td><td>Zoom toward the orbit point</td></tr>
+                    <tr><td><b>Alt+wheel</b></td><td>Walk forward / back</td></tr>
+                    <tr><td><b>W A S D</b> / arrows</td><td>Move (hold Shift for faster)</td></tr>
+                    <tr><td><b>Q / E</b></td><td>Down / up</td></tr>
+                    <tr><td><b>I J K L</b></td><td>Orbit with keys</td></tr>
+                    <tr><td><b>F</b> / double-click</td><td>Fit view</td></tr>
+                    <tr><td><b>H</b></td><td>Hide / show this panel</td></tr>
+                </table>
+                <p class="help">Renderer from <a href="https://github.com/antimatter15/splat" target="_blank" style="color:var(--accent)">antimatter15/splat</a> (MIT).</p>
+            </details>
+        </section>
+    </div>
+</div>
+<button id="panelToggle" title="Hide or show the panel (H).">☰</button>
+
+<div id="busy" style="display:none"></div>
+<div id="toasts"></div>
+<div id="status"><span id="fps"></span></div>
+<div id="drop">Drop .ply / .splat files to add them</div>
+
+<script src="viewer.js"></script>
+</body>
+</html>
